@@ -47,7 +47,7 @@ opencli doctor
 ### 方式一
 
 ```bash
-opencli plugin install github:https://github.com/coderlfm/opencli-plugin-feishu-mindmap
+opencli plugin install https://github.com/coderlfm/opencli-plugin-feishu-mindmap
 ```
 
 ### 方式二：下载后，本地安装
