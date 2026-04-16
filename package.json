@@ -1,0 +1,26 @@
+{
+  "name": "opencli-plugin-feishu-mindmap",
+  "version": "0.2.0",
+  "type": "module",
+  "private": true,
+  "description": "将独立飞书思维笔记导出为 Markdown 的 OpenCLI 插件",
+  "files": [
+    "export.js",
+    "print.js",
+    "shared.mjs",
+    "README.md",
+    "opencli-plugin.json",
+    "LICENSE"
+  ],
+  "keywords": [
+    "opencli",
+    "plugin",
+    "feishu",
+    "lark",
+    "mindmap",
+    "markdown"
+  ],
+  "peerDependencies": {
+    "@jackwener/opencli": ">=1.7.4"
+  }
+}
