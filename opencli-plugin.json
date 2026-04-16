@@ -1,6 +1,6 @@
 {
   "name": "feishu-mindmap",
-  "version": "0.2.0",
+  "version": "0.3.3",
   "description": "将独立飞书思维笔记导出为 Markdown",
   "opencli": ">=1.7.4"
 }

@@ -15,7 +15,12 @@ function renderNode(node, depth) {
   const indent = '  '.repeat(depth);
   const text = (node.markdown || node.text || '(empty)').replace(/^-+\s+/, '');
   const prefix = node.finished ? '[x] ' : '';
-  const lines = [`${indent}- ${prefix}${text}`];
+  const parts = String(text).split('\n');
+  const firstLine = parts.shift() || '(empty)';
+  const lines = [`${indent}- ${prefix}${firstLine}`];
+  for (const part of parts) {
+    lines.push(part ? `${indent}  ${part}` : `${indent}  `);
+  }
   for (const child of node.children) {
     lines.push(...renderNode(child, depth + 1));
   }
@@ -29,12 +34,10 @@ function sanitizeFileName(name) {
     .trim() || 'feishu-mindmap';
 }
 
-function toBool(value, defaultValue = false) {
-  if (value == null || value === '') return defaultValue;
-  const normalized = String(value).trim().toLowerCase();
-  if (['1', 'true', 'yes', 'y', 'on'].includes(normalized)) return true;
-  if (['0', 'false', 'no', 'n', 'off'].includes(normalized)) return false;
-  return defaultValue;
+export function createProgressReporter(commandName) {
+  return (message) => {
+    process.stderr.write(`[feishu-mindmap/${commandName}] ${message}\n`);
+  };
 }
 
 export function buildOutputPath(title, explicitOutput) {
@@ -42,11 +45,13 @@ export function buildOutputPath(title, explicitOutput) {
   return path.join('/tmp', `${sanitizeFileName(title)}.md`);
 }
 
-export async function extractMindMap(page, url) {
-  if (url) {
-    await page.goto(String(url));
-  }
+export async function extractMindMap(page, url, options = {}) {
+  const progress = typeof options.progress === 'function' ? options.progress : null;
 
+  progress?.('正在打开思维笔记页面...');
+  await page.goto(String(url));
+
+  progress?.('正在等待页面中的思维笔记节点加载...');
   const extracted = await page.evaluate(`
     (async () => {
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -88,6 +93,59 @@ export async function extractMindMap(page, url) {
         return normalize(Array.from(root.childNodes).map(render).join(''));
       };
 
+      const flattenDataNodes = (items, acc = new Map()) => {
+        for (const item of items || []) {
+          const text = normalize((item.text || []).map((part) => part?.text || '').join(''));
+          const images = Array.isArray(item.images)
+            ? item.images
+                .map((image, index) => {
+                  const rawUri = image?.uri || '';
+                  if (!rawUri) return null;
+                  const tokenMatch = rawUri.match(/\\/download\\/all\\/([^/?]+)/);
+                  const token = tokenMatch ? tokenMatch[1] : '';
+                  return {
+                    alt: text || ('image-' + (index + 1)),
+                    rawUri,
+                    token,
+                    url: token
+                      ? 'https://internal-api-drive-stream.feishu.cn/space/api/box/stream/download/preview/' + token + '?preview_type=16'
+                      : new URL(rawUri, location.origin).href
+                  };
+                })
+                .filter(Boolean)
+            : [];
+
+          acc.set(item.id, { text, images });
+          flattenDataNodes(item.children, acc);
+        }
+        return acc;
+      };
+
+      const getCollabNodes = () => {
+        const directNodes = window.DATA?.clientVars?.data?.collab_client_vars?.nodes;
+        if (Array.isArray(directNodes) && directNodes.length > 0) {
+          return directNodes;
+        }
+
+        for (const script of Array.from(document.scripts)) {
+          const code = script.textContent || '';
+          if (!code.includes('window.DATA =') || !code.includes('"type":"MINDNOTE"')) {
+            continue;
+          }
+
+          try {
+            const sandboxWindow = {};
+            Function('window', code + '; return window.DATA;')(sandboxWindow);
+            const parsedNodes = sandboxWindow.DATA?.clientVars?.data?.collab_client_vars?.nodes;
+            if (Array.isArray(parsedNodes) && parsedNodes.length > 0) {
+              return parsedNodes;
+            }
+          } catch {}
+        }
+
+        return [];
+      };
+
       const count = await waitForNodes();
       if (!count) {
         return { title: '', pageUrl: location.href, nodes: [] };
@@ -98,13 +156,25 @@ export async function extractMindMap(page, url) {
         document.title.replace(/\\s*-\\s*飞书云文档$/, '')
       );
 
+      const dataNodeMap = flattenDataNodes(getCollabNodes());
+
       const nodes = Array.from(document.querySelectorAll('div.node[id]'))
         .map((el) => {
           const parent = el.parentElement?.closest('div.node[id]');
           const content = el.querySelector(':scope > .node-wrapper .content');
           const rect = el.getBoundingClientRect();
-          const text = normalize(content?.textContent || '');
-          const markdown = content ? inlineToMarkdown(content) : text;
+          const dataNode = dataNodeMap.get(el.id) || { text: '', images: [] };
+          const domImageUrls = Array.from(el.querySelectorAll('.attach-image-list img, img.attach-img'))
+            .map((img) => img.currentSrc || img.getAttribute('src') || '')
+            .filter(Boolean);
+          const text = normalize(content?.textContent || dataNode.text || '');
+          const markdownText = content ? inlineToMarkdown(content) : dataNode.text;
+          const imageMarkdown = dataNode.images.map((image, index) => {
+            const domUrl = domImageUrls[index] || '';
+            const finalUrl = domUrl || image.url;
+            return '![' + image.alt + '](' + finalUrl + ')';
+          });
+          const markdown = [markdownText, ...imageMarkdown].filter(Boolean).join('\\n\\n');
           return {
             id: el.id,
             parentId: parent?.id || null,
@@ -112,10 +182,11 @@ export async function extractMindMap(page, url) {
             markdown,
             finished: el.classList.contains('finished'),
             top: Math.round(rect.top),
-            left: Math.round(rect.left)
+            left: Math.round(rect.left),
+            imageCount: dataNode.images.length
           };
         })
-        .filter((node) => node.text);
+        .filter((node) => node.text || node.imageCount > 0);
 
       return {
         title,
@@ -126,8 +197,10 @@ export async function extractMindMap(page, url) {
   `);
 
   if (!extracted?.nodes?.length) {
-    throw new Error('当前页面没有识别到思维笔记节点。请先打开独立飞书思维笔记页面。');
+    throw new Error('未识别到思维笔记节点。请确认传入的是独立飞书思维笔记页面 URL。');
   }
+
+  progress?.(`已识别 ${extracted.nodes.length} 个节点，正在整理层级结构...`);
 
   const nodeMap = new Map();
   for (const node of extracted.nodes) {
@@ -153,29 +226,14 @@ export async function extractMindMap(page, url) {
   };
 }
 
-export function buildMarkdown(result, options = {}) {
-  const includeFrontmatter = toBool(options.frontmatter, true);
-  const includeSource = toBool(options.source, true);
+export function buildMarkdown(result) {
   const lines = [];
-
-  if (includeFrontmatter) {
-    lines.push('---');
-    lines.push(`title: ${JSON.stringify(result.title)}`);
-    lines.push(`source: ${JSON.stringify(result.pageUrl)}`);
-    lines.push(`roots: ${result.roots.length}`);
-    lines.push(`nodes: ${result.nodeCount}`);
-    lines.push(`exported_at: ${JSON.stringify(new Date().toISOString())}`);
-    lines.push('---');
-    lines.push('');
-  }
 
   lines.push(`# ${result.title}`);
   lines.push('');
 
-  if (includeSource) {
-    lines.push(`Source: ${result.pageUrl}`);
-    lines.push('');
-  }
+  lines.push(`Source: ${result.pageUrl}`);
+  lines.push('');
 
   for (const root of result.roots) {
     lines.push(...renderNode(root, 0));

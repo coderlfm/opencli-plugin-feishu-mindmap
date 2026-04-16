@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { cli, Strategy } from '@jackwener/opencli/registry';
-import { buildMarkdown, buildOutputPath, extractMindMap } from './shared.mjs';
+import { buildMarkdown, buildOutputPath, createProgressReporter, extractMindMap } from './shared.mjs';
 
 cli({
   site: 'feishu-mindmap',
@@ -10,18 +10,20 @@ cli({
   strategy: Strategy.COOKIE,
   browser: true,
   args: [
-    { name: 'url', positional: true, required: false, help: '思维笔记 URL。默认使用当前打开的飞书页面。' },
-    { name: 'output', required: false, help: '输出文件路径。默认按标题写到 /tmp/<标题>.md' },
-    { name: 'frontmatter', required: false, help: '是否写入 YAML front matter，默认 true' },
-    { name: 'source', required: false, help: '是否在正文中保留 Source 行，默认 true' }
+    { name: 'url', positional: true, required: true, help: '独立飞书思维笔记页面 URL。' },
+    { name: 'output', required: false, help: '输出文件路径。默认按标题写到 /tmp/<标题>.md' }
   ],
   columns: ['Status', 'File', 'Title', 'Roots', 'Nodes'],
   func: async (page, kwargs) => {
-    const result = await extractMindMap(page, kwargs.url);
-    const markdown = buildMarkdown(result, kwargs);
+    const progress = createProgressReporter('export');
+    const result = await extractMindMap(page, kwargs.url, { progress });
+    progress(`已提取《${result.title}》，正在生成 Markdown...`);
+    const markdown = buildMarkdown(result);
     const outputPath = buildOutputPath(result.title, kwargs.output);
 
+    progress(`正在写入文件 ${outputPath} ...`);
     fs.writeFileSync(outputPath, markdown, 'utf8');
+    progress('导出完成。');
 
     return [{
       Status: 'Success',

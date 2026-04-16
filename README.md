@@ -16,13 +16,15 @@
 
 ## 功能特性
 
-- 支持从当前打开页面导出，也支持直接传 URL
+- 必须显式传入独立飞书思维笔记页面 URL
 - 支持导出到文件
 - 支持直接打印 Markdown 到终端
+- `export` 运行时会在终端输出阶段性进度提示
+- `print` 成功时只输出 Markdown 正文；仅报错时输出错误信息
 - 自动保留层级结构
 - 自动保留完成状态为 `[x]`
 - 普通链接会转成 Markdown 链接
-- 默认输出 YAML front matter，方便后续进知识库、博客或文档系统
+- 思维笔记中的图片会导出为飞书图片链接形式的 Markdown 图片
 - 默认输出路径按标题生成，例如 `/tmp/屏蔽指定供稿人.md`
 
 ## 前置条件
@@ -32,7 +34,7 @@
 - 已安装 `opencli`
 - 已安装并连通 OpenCLI Browser Bridge
 - Chrome 中已经登录飞书
-- 已能正常打开目标思维笔记页面
+- 你手里有目标思维笔记的独立页面 URL
 
 建议先自检：
 
@@ -42,16 +44,16 @@ opencli doctor
 
 ## 安装方式
 
-### 方式一：本地目录安装
+### 方式一
+
+```bash
+opencli plugin install github:https://github.com/coderlfm/opencli-plugin-feishu-mindmap
+```
+
+### 方式二：下载后，本地安装
 
 ```bash
 opencli plugin install file:///绝对路径/opencli-plugin-feishu-mindmap
-```
-
-### 方式二：发布到 GitHub 后安装
-
-```bash
-opencli plugin install github:<你的组织或用户名>/opencli-plugin-feishu-mindmap
 ```
 
 安装后可检查命令是否存在：
@@ -65,36 +67,17 @@ opencli list | grep feishu-mindmap
 ### 1. 导出到文件
 
 ```bash
-opencli feishu-mindmap export
+opencli feishu-mindmap export 'https://xxx.feishu.cn/wiki/xxxx#mindmap'
 ```
 
 默认行为：
 
-- 使用当前浏览器中打开的飞书思维笔记页面
 - 自动导出到 `/tmp/<标题>.md`
-
-显式传 URL：
-
-```bash
-opencli feishu-mindmap export 'https://xxx.feishu.cn/wiki/xxxx#mindmap'
-```
 
 指定输出文件：
 
 ```bash
 opencli feishu-mindmap export 'https://xxx.feishu.cn/wiki/xxxx#mindmap' --output /tmp/mindmap.md
-```
-
-关闭 front matter：
-
-```bash
-opencli feishu-mindmap export 'https://xxx.feishu.cn/wiki/xxxx#mindmap' --frontmatter false
-```
-
-关闭正文中的 Source 行：
-
-```bash
-opencli feishu-mindmap export 'https://xxx.feishu.cn/wiki/xxxx#mindmap' --source false
 ```
 
 ### 2. 直接打印 Markdown
@@ -103,53 +86,33 @@ opencli feishu-mindmap export 'https://xxx.feishu.cn/wiki/xxxx#mindmap' --source
 opencli feishu-mindmap print 'https://xxx.feishu.cn/wiki/xxxx#mindmap'
 ```
 
-如果你已经在浏览器里打开了目标页面，也可以直接：
+运行时会输出类似提示：
 
-```bash
-opencli feishu-mindmap print
+```text
+[feishu-mindmap/export] 正在打开思维笔记页面...
+[feishu-mindmap/export] 正在等待页面中的思维笔记节点加载...
+[feishu-mindmap/export] 已识别 128 个节点，正在整理层级结构...
+[feishu-mindmap/export] 已提取《网站需求思维笔记》，正在生成 Markdown...
+[feishu-mindmap/export] 正在写入文件 /tmp/网站需求思维笔记.md ...
+[feishu-mindmap/export] 导出完成。
 ```
 
 ## 输出示例
 
 ```md
----
-title: "屏蔽指定供稿人"
-source: "https://xxx.feishu.cn/wiki/xxxx#mindmap"
-roots: 3
-nodes: 128
-exported_at: "2026-04-16T02:00:00.000Z"
----
-
-# 屏蔽指定供稿人
+# 网站需求思维笔记
 
 Source: https://xxx.feishu.cn/wiki/xxxx#mindmap
 
 - 定义
   - 问题
-    - 部分供稿人大量上传雷同或低质量作品，影响搜索体验
+    - 由于xxxx，导致xxxx
 - 检查
   - 团队
     - 客服口径
-      - [x] 需要把方案同步客服部
+      - xxx话术
 ```
 
-## 团队分发建议
-
-如果你希望其他同事也能方便安装，建议这样做：
-
-1. 把这个目录单独放到一个独立 Git 仓库
-2. 仓库名直接用 `opencli-plugin-feishu-mindmap`
-3. 同事统一执行：
-
-```bash
-opencli plugin install github:<组织名>/opencli-plugin-feishu-mindmap
-```
-
-这样后续插件更新后，同事只需要执行：
-
-```bash
-opencli plugin update feishu-mindmap
-```
 
 ## 已知限制
 
